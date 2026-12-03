@@ -11,7 +11,7 @@ import type { ModuleId } from '../types.js';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { initJobs, createJob, getJob, listJobs, queuePosition, jobDir } from './jobs.js';
-import { homePage, progressPage, failedPage, resultPage, progressOf, stepsHtml } from './ui.js';
+import { homePage, newAuditPage, progressPage, failedPage, resultPage, progressOf, stepsHtml } from './ui.js';
 import { validateTarget } from './safety.js';
 import { logoDataUri } from '../report/assets.js';
 
@@ -64,11 +64,12 @@ const server = createServer(async (req, res) => {
 
   if (p === '/healthz') return send(res, 200, 'ok', 'text/plain');
   if (!authorised(req)) {
-    return send(res, 401, 'Password required', 'text/plain', { 'www-authenticate': 'Basic realm="Website Audit", charset="UTF-8"' });
+    return send(res, 401, 'Password required', 'text/plain', { 'www-authenticate': 'Basic realm="Signal AI", charset="UTF-8"' });
   }
 
   try {
-    if (req.method === 'GET' && p === '/') return send(res, 200, homePage(listJobs(), { logo, searchAvailable: searchDataAvailable() }));
+    if (req.method === 'GET' && p === '/') return send(res, 200, homePage(listJobs(), { logo }));
+    if (req.method === 'GET' && p === '/new') return send(res, 200, newAuditPage({ logo, searchAvailable: searchDataAvailable() }));
 
     if (req.method === 'POST' && p === '/audits') {
       const form = await readForm(req);
@@ -83,14 +84,14 @@ const server = createServer(async (req, res) => {
       const dbIn = form.get('db') ?? 'sg';
       const searchDb = SEARCH_DBS.some((d) => d.id === dbIn) ? dbIn : 'sg';
       const back = { url: input, client, businessType, modules, crawlLimit, searchData, searchDb, logo, searchAvailable: searchDataAvailable() };
-      if (!modules.length) return send(res, 400, homePage(listJobs(), { ...back, error: 'Choose at least one audit: AI visibility, SEO or both.' }));
+      if (!modules.length) return send(res, 400, newAuditPage({ ...back, error: 'Choose at least one audit: AI visibility, SEO or both.' }));
       const v = await validateTarget(input);
-      if (!v.ok) return send(res, 400, homePage(listJobs(), { ...back, error: v.error }));
+      if (!v.ok) return send(res, 400, newAuditPage({ ...back, error: v.error }));
       const compIn = form.getAll('competitor').map((c) => c.trim()).filter(Boolean).slice(0, 2);
       const competitors: string[] = [];
       for (const c of compIn) {
         const cv = await validateTarget(c);
-        if (!cv.ok) return send(res, 400, homePage(listJobs(), { ...back, competitors: compIn, error: `Competitor "${c}": ${cv.error}` }));
+        if (!cv.ok) return send(res, 400, newAuditPage({ ...back, competitors: compIn, error: `Competitor "${c}": ${cv.error}` }));
         if (new URL(cv.url).host.replace(/^www\./, '') === new URL(v.url).host.replace(/^www\./, '')) continue;
         competitors.push(cv.url);
       }
@@ -151,4 +152,4 @@ const server = createServer(async (req, res) => {
 
 await initJobs();
 logo = await logoDataUri('light');
-server.listen(PORT, () => console.log(`Website Audit running on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Signal AI running on http://localhost:${PORT}`));
