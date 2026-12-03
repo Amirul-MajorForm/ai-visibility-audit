@@ -7,7 +7,7 @@ Internal MajorForm tool that audits a website for **SEO**, for **AI visibility**
 
 ## Web app
 
-The interface follows the MajorView design language (`docs/DESIGN.md`): dark sidebar, sticky header with the page's actions, KPI tiles, alert rows that open a detail drawer, sortable tables, light and dark mode, and a slide-in menu below 768px. Pages: **Audits** (`/`, greeting, recent audits and the full list), **New audit** (`/new`) and each audit's results. The client report keeps MajorForm's own branding.
+The interface follows the MajorView design language (`docs/DESIGN.md`) with the Plum accent theme: dark sidebar, sticky header with the page's actions, KPI tiles, alert rows that open a detail drawer, sortable tables, light and dark mode, and a slide-in menu below 768px. Pages: **Audits** (`/`, greeting, recent audits and the full list), **New audit** (`/new`) and each audit's results. The client report keeps MajorForm's own branding.
 
 Type a website in, watch the audit run, then explore the results (priorities, every check with filters, AI crawler access, pages reviewed) and download the branded client report as PDF. Past audits are listed on the home page.
 

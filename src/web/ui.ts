@@ -21,17 +21,18 @@ const CSS = `
 :root{
   --bg:#edf2f7;--surface:#ffffff;--surface-hover:#f8fafc;--surface-alt:#f1f5f9;--border:#e2e8f0;--border-strong:#cbd5e1;
   --text-primary:#0f172a;--text-secondary:#475569;--text-muted:#94a3b8;
-  --accent:#2563eb;--accent-light:#dbeafe;--accent-grad-from:#2563eb;--accent-grad-to:#7c3aed;--chart:#2563eb;
-  --sb-bg:#0d1f35;--sb-hover:#152a42;--sb-active:#1d3659;--sb-border:#1a3050;--sb-text:#7099be;--sb-text-active:#ffffff;--sb-label:#3d6080;--sb-accent:#3b82f6;
+  /* Plum accent theme (DESIGN.md 4.3) */
+  --accent:#7c3aed;--accent-solid:#7c3aed;--accent-light:#ede9fe;--accent-grad-from:#7c3aed;--accent-grad-to:#c026d3;--chart:#7c3aed;
+  --sb-bg:#23123a;--sb-hover:#2e1a4b;--sb-active:#3c2461;--sb-border:#2e1a4b;--sb-text:#b39ad6;--sb-text-active:#ffffff;--sb-label:#7a5ea3;--sb-accent:#a78bfa;
   --good:#15803d;--good-bg:#dcfce7;--bad:#b91c1c;--bad-bg:#fee2e2;--warn:#c2410c;--warn-bg:#fef3c7;--info:#1d4ed8;--info-bg:#dbeafe;--neutral:#64748b;--neutral-bg:#f1f5f9;
   --font-ui:'DM Sans',system-ui,sans-serif;--font-display:'Space Grotesk','DM Sans',sans-serif;
   --r-card:14px;--r-tile:10px;--r-control:8px;--r-nav:9px;--r-badge:6px;--r-pill:999px;
   --shadow-tooltip:0 6px 20px rgba(8,13,26,.18);--shadow-drawer:-12px 0 32px rgba(8,13,26,.18);--shadow-dialog:0 20px 60px rgba(8,13,26,.35);--shadow-selected:0 1px 3px rgba(15,23,42,.12);
-  --code-bg:#0d1f35;--code-text:#e2e8f0;
+  --code-bg:#23123a;--code-text:#e2e8f0;
 }
 [data-theme="dark"]{
   --bg:#080d1a;--surface:#111827;--surface-hover:#1a2235;--surface-alt:#162032;--border:#1f2d45;--border-strong:#2d3f5a;
-  --text-primary:#f1f5f9;--text-secondary:#94a3b8;--text-muted:#64748b;--accent:#3b82f6;--accent-light:#1e3a5f;--chart:#60a5fa;
+  --text-primary:#f1f5f9;--text-secondary:#94a3b8;--text-muted:#64748b;--accent:#a78bfa;--accent-light:#3b2a5c;--chart:#a78bfa;
   --good:#34d399;--good-bg:rgba(52,211,153,.15);--bad:#f87171;--bad-bg:rgba(248,113,113,.15);--warn:#fbbf24;--warn-bg:rgba(251,191,36,.15);
   --info:#93c5fd;--info-bg:rgba(96,165,250,.15);--neutral:#94a3b8;--neutral-bg:rgba(148,163,184,.15);
   --code-bg:#080d1a;
@@ -81,7 +82,7 @@ a,button,.btn,.tab,.alert-row,.nav-item,tr{transition:background-color .12s,colo
 /* Controls */
 .btn{font:inherit;font-weight:600;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-control);border:1px solid var(--border);background:var(--surface);color:var(--text-primary);cursor:pointer;text-decoration:none;white-space:nowrap}
 .btn:hover{background:var(--surface-hover);border-color:var(--border-strong)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary{background:var(--accent-solid);border-color:var(--accent-solid);color:#fff}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.sm{height:28px;padding:0 10px;font-size:12px}
 .btn.icon{width:32px;padding:0;justify-content:center}
@@ -270,7 +271,7 @@ label.check.disabled{color:var(--text-muted);cursor:not-allowed}
 .steps li{display:flex;align-items:center;gap:12px;padding:8px 0;color:var(--text-muted)}
 .steps li .ic{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--border-strong);display:grid;place-items:center;flex:none;font-size:11px}
 .steps li.done{color:var(--text-primary)}
-.steps li.done .ic{background:var(--accent);border-color:var(--accent);color:#fff}
+.steps li.done .ic{background:var(--accent-solid);border-color:var(--accent-solid);color:#fff}
 .steps li.active{color:var(--text-primary);font-weight:600}
 .steps li.active .ic{border-color:var(--accent);border-top-color:transparent;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
