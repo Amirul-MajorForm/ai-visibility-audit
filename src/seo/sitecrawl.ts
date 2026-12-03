@@ -40,6 +40,8 @@ export interface SeoPage {
   links: string[];
   /** Links to other sites */
   externalLinks: number;
+  /** Visible text (kept in memory for content analysis, not saved) */
+  text: string;
 }
 
 export interface SiteCrawl {
@@ -130,6 +132,7 @@ function parseHtml(r: FetchResult, base: string) {
     })(),
     noindex: /noindex/i.test(robotsMeta) || /noindex/i.test(r.headers['x-robots-tag'] ?? ''),
     words: wordCount(text),
+    text: text.slice(0, 30000),
     textHash: createHash('sha1').update(text.toLowerCase()).digest('hex'),
     images: images.length,
     imagesNoAlt,
@@ -210,7 +213,7 @@ export async function crawlSite(ctx: Ctx, opts: { limit: number; log: (s: string
           url: job.url, finalUrl: r.finalUrl, status: r.status, redirectHops: r.redirects.length, redirectLoop: r.redirectLoop,
           ms: r.ttfbMs, depth: job.depth, inSitemap: sitemapSet.has(job.url), isHtml, challenged, error: r.error,
           title: '', metaDescription: '', h1: [], canonical: '', noindex: false, words: 0, textHash: '', images: 0, imagesNoAlt: 0,
-          hasViewport: true, lang: '', mixed: [], jsonLdErrors: 0, schemaTypes: [], hsts: !!r.headers['strict-transport-security'], links: [], externalLinks: 0,
+          hasViewport: true, lang: '', mixed: [], jsonLdErrors: 0, schemaTypes: [], hsts: !!r.headers['strict-transport-security'], links: [], externalLinks: 0, text: '',
         };
         if (isHtml) {
           const h = parseHtml(r, r.finalUrl);

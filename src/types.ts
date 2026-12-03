@@ -130,6 +130,31 @@ export interface SearchData {
   costUsd?: number;
 }
 
+/** Plain-English explanation and how-to for a fix. */
+export interface Guide {
+  what: string;
+  steps: string[];
+  snippet?: { label: string; lang: 'html' | 'text'; code: string; note?: string };
+}
+
+/** Whether the site covers a topic customers commonly ask about. */
+export interface ContentTopic {
+  id: string;
+  label: string;
+  why: string;
+  /** covered = readable in the HTML; hidden = only appears after JavaScript; missing = not found */
+  status: 'covered' | 'hidden' | 'missing';
+  pages: string[];
+  suggestion: string;
+}
+
+export interface ContentGaps {
+  topics: ContentTopic[];
+  /** Searches with real volume that no page title or heading targets (needs search data). */
+  keywordGaps: { phrase: string; volume?: number; difficulty?: number }[];
+  pagesChecked: number;
+}
+
 /** A list of URLs affected by one specific issue, for the "Affected URLs" view. */
 export interface IssueGroup {
   id: string;
@@ -169,6 +194,9 @@ export interface AuditResult {
   priorities: Check[];
   /** Each audit's own top priorities, for the single-audit views. */
   modulePriorities?: Partial<Record<ModuleId, Check[]>>;
+  /** How to fix each failing check, keyed by check id. */
+  guides?: Record<string, Guide>;
+  contentGaps?: ContentGaps;
   /** URLs behind each issue, grouped. */
   issueGroups?: IssueGroup[];
   summary: string;

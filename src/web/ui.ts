@@ -2,7 +2,7 @@ import { BRAND } from '../brand.js';
 import { PROFILES } from '../profiles.js';
 import { SEARCH_DBS } from '../seo/search.js';
 import { normalizeResult, viewResult, impactIn, MODULE_NAMES } from '../score.js';
-import type { AuditResult, BotResult, Check, IssueGroup, ModuleId, Status } from '../types.js';
+import type { AuditResult, BotResult, Check, ContentGaps, Guide, IssueGroup, ModuleId, Status } from '../types.js';
 import type { Job } from './jobs.js';
 
 export const esc = (s: unknown) =>
@@ -227,6 +227,22 @@ table.compact td{padding:8px 16px}
 .tb i{display:block;width:100%;background:var(--accent);border-radius:4px 4px 0 0}
 .tb span{position:absolute;bottom:-18px;font-size:11px;color:var(--subtle)}
 
+/* Fix guides */
+.body-guide{padding:0 20px 18px 64px}
+.guide{display:grid;gap:12px;border-top:1px dashed var(--border);padding-top:14px}
+.guide h4{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--subtle);margin-bottom:4px}
+.guide-what p{color:var(--muted)}
+ol.howsteps{margin:0;padding-left:20px;list-style:decimal;color:var(--text)}
+ol.howsteps li{margin-bottom:4px;display:list-item}
+.snippet{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.snippet-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px 6px 12px;background:#fafbfc;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:600;color:var(--muted)}
+.snippet pre{margin:0;padding:12px 14px;background:#0b2431;color:#e6f2ee;font-size:12px;line-height:1.55;overflow:auto;max-height:360px}
+.snippet-n{font-size:12px;color:var(--muted);padding:8px 12px;background:#fafbfc;border-top:1px solid var(--border)}
+details.howto{margin-top:8px}
+details.howto summary{font-size:12.5px;font-weight:600;color:var(--primary);cursor:pointer}
+details.howto .guide{margin-top:8px}
+.kpis.three{grid-template-columns:repeat(3,1fr)}
+
 /* Competitors */
 .compete{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
 .compete summary{cursor:pointer;font-weight:600;font-size:13.5px}
@@ -296,6 +312,8 @@ mark.vis{background:#dff3e8;color:var(--good-fg)}
   .cats{grid-template-columns:repeat(3,1fr)}
   .new-audit{grid-template-columns:1fr 1fr}
   .prio .body{grid-template-columns:1fr;padding-left:20px}
+  .body-guide{padding-left:20px}
+  .kpis.three{grid-template-columns:1fr}
   .compare,.grid2,.urls-layout,.comp-inputs{grid-template-columns:1fr}
   .issue-nav{position:static;max-height:260px}
   .kpis{grid-template-columns:1fr 1fr}
@@ -708,6 +726,54 @@ function searchPanel(r: AuditResult) {
   <p class="subtle small" style="margin-top:12px">Semrush estimates for the ${esc(dbLabel)} database, for ${esc(d.domain)}, via Apify${d.costUsd ? ` (cost US$${d.costUsd.toFixed(2)})` : ''}. Modelled estimates, not the client's real Google data, and not part of the score.${d.notes.length ? ' ' + esc(d.notes.join(' ')) : ''}</p>`;
 }
 
+// ---------------------------------------------------------------- Fix guides and content gaps
+
+function guideHtml(g: Guide | undefined, compact = false) {
+  if (!g) return '';
+  return `<div class="guide${compact ? ' compact' : ''}">
+    ${compact ? '' : `<div class="guide-what"><h4>What this is</h4><p>${esc(g.what)}</p></div>`}
+    ${g.steps.length ? `<div><h4>How to fix it</h4><ol class="howsteps">${g.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}
+    ${
+      g.snippet
+        ? `<div class="snippet"><div class="snippet-h"><span>${esc(g.snippet.label)}</span><button type="button" class="btn sm copy">Copy</button></div><pre><code>${esc(g.snippet.code)}</code></pre>${g.snippet.note ? `<div class="snippet-n">${esc(g.snippet.note)}</div>` : ''}</div>`
+        : ''
+    }
+  </div>`;
+}
+
+function gapsPanel(cg: ContentGaps, r: AuditResult) {
+  const LABEL = { covered: ['Covered', 'pass'], hidden: ['Hidden from AI', 'warn'], missing: ['Missing', 'fail'] } as const;
+  const order = { missing: 0, hidden: 1, covered: 2 } as const;
+  const n = (st: keyof typeof LABEL) => cg.topics.filter((t) => t.status === st).length;
+  return `<div class="kpis three">
+    <div class="card kpi"><b>${n('missing')}</b><span>Topics missing</span><small>not found on any page</small></div>
+    <div class="card kpi"><b>${n('hidden')}</b><span>Hidden from AI</span><small>only shown after JavaScript</small></div>
+    <div class="card kpi"><b>${n('covered')}</b><span>Covered</span><small>readable by AI and search engines</small></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Topics customers ask about</h2><span class="subtle small">${esc(r.business.label)} · ${cg.pagesChecked} pages checked</span></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Topic</th><th>Status</th><th>Found on / what to add</th></tr></thead>
+      <tbody>${[...cg.topics]
+        .sort((a, b) => order[a.status] - order[b.status])
+        .map(
+          (t) => `<tr><td><strong>${esc(t.label)}</strong><div class="subtle small">${esc(t.why)}</div></td><td>${badge([LABEL[t.status][0], LABEL[t.status][1]])}</td><td class="small">${
+            t.status === 'covered' ? `<span class="muted">${esc(t.pages.join(', '))}</span>` : `${esc(t.suggestion)}${t.pages.length ? `<div class="subtle">Found on: ${esc(t.pages.join(', '))}</div>` : ''}`
+          }</td></tr>`,
+        )
+        .join('')}</tbody>
+    </table></div>
+  </div>
+  ${
+    cg.keywordGaps.length
+      ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Searches with no matching page</h2><span class="badge warn">Review before sharing</span></div>
+    <div class="table-scroll"><table class="compact"><thead><tr><th>Search</th><th class="num">Searches/mo</th><th class="num">Difficulty</th></tr></thead>
+    <tbody>${cg.keywordGaps.map((k) => `<tr><td>${esc(k.phrase)}</td><td class="num">${k.volume ?? '–'}</td><td class="num">${k.difficulty ?? '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="subtle small" style="padding:10px 16px">No page title or heading targets these phrases. They come from keyword ideas related to "${esc((r.search?.seeds ?? []).join('" and "'))}", so some may not fit the business (for example cooked-food or competitor-brand searches). Pick the relevant ones; this list is not included in the client report.</p></div>`
+      : ''
+  }`;
+}
+
 // ---------------------------------------------------------------- Affected URLs
 
 const SEV: Record<IssueGroup['severity'], string> = { fail: 'fail', warn: 'warn', info: 'info' };
@@ -854,6 +920,7 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
         <div><h4>Why it matters</h4><p class="muted">${esc(c.why ?? '')}</p></div>
         <div class="fix"><h4>What to do</h4><p>${esc(c.fix)}</p></div>
       </div>
+      ${r.guides?.[c.id] ? `<div class="body-guide">${guideHtml(r.guides[c.id])}</div>` : ''}
     </details>`,
     )
     .join('');
@@ -867,6 +934,7 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
         <p>${esc(c.finding)}</p>
         ${c.fix && c.status !== 'pass' ? `<div class="fixline"><b>Fix:</b> ${esc(c.fix)}</div>` : ''}
         ${c.status === 'pass' ? '' : urlsLink(groups, c.id)}
+        ${c.status !== 'pass' && r.guides?.[c.id] ? `<details class="howto"><summary>How to fix this</summary>${guideHtml(r.guides[c.id])}</details>` : ''}
         ${c.evidence?.length ? `<details><summary>Evidence (${c.evidence.length})</summary><ul>${c.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}
       </div>
     </div>`,
@@ -1024,6 +1092,7 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" data-tab="priorities">Priorities<span class="count">${r.priorities.length}</span></button>
     <button class="tab" role="tab" data-tab="checks">All checks<span class="count">${all.length}</span></button>
+    ${r.contentGaps ? `<button class="tab" role="tab" data-tab="gaps">Content gaps<span class="count">${r.contentGaps.topics.filter((t) => t.status !== 'covered').length}</span></button>` : ''}
     ${groups.length ? `<button class="tab" role="tab" data-tab="urls">Affected URLs<span class="count">${groups.length}</span></button>` : ''}
     ${hasSEO && r.siteCrawl ? `<button class="tab" role="tab" data-tab="crawl">Site crawl<span class="count">${r.siteCrawl.pagesCrawled}</span></button>` : ''}
     ${hasSEO && (r.search || r.searchNote) ? `<button class="tab" role="tab" data-tab="search">Search data</button>` : ''}
@@ -1062,6 +1131,7 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
     <div class="pg-head hide-sm"><span>Page</span><span>AI can read</span><span>Notes</span><span></span></div>
     ${pageRows}
   </section>` : ''}
+  ${r.contentGaps ? `<section class="panel" data-panel="gaps" hidden>${gapsPanel(r.contentGaps, r)}</section>` : ''}
   ${groups.length ? `<section class="panel" data-panel="urls" hidden>${urlsPanel(groups, multi)}</section>` : ''}
   ${hasSEO && r.siteCrawl ? `<section class="panel" data-panel="crawl" hidden>${crawlPanel(r)}</section>` : ''}
   ${hasSEO && (r.search || r.searchNote) ? `<section class="panel" data-panel="search" hidden>${searchPanel(r)}</section>` : ''}
@@ -1084,6 +1154,9 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
   }
   document.querySelectorAll('.seg button').forEach(function(b){b.addEventListener('click',function(){st=b.dataset.status;document.querySelectorAll('.seg button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});filter()})});
   cat.addEventListener('change',filter);
+  // Copy code snippets
+  document.querySelectorAll('.snippet .copy').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var code=b.closest('.snippet').querySelector('code').textContent;
+    (navigator.clipboard?navigator.clipboard.writeText(code):Promise.reject()).then(function(){b.textContent='Copied'},function(){b.textContent='Select and copy'});setTimeout(function(){b.textContent='Copy'},1800)})});
   // Affected URLs: pick an issue, filter, export
   function pickGroup(id){
     document.querySelectorAll('.issue-item').forEach(function(b){b.classList.toggle('on',b.dataset.group===id)});

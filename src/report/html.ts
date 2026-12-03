@@ -64,34 +64,49 @@ function impactLabel(c: Check, r: AuditResult) {
   return v >= 4 ? ['High impact', 'fail'] : v >= 1.5 ? ['Medium impact', 'warn'] : ['Low impact', 'info'];
 }
 
-function priorityCard(c: Check, i: number, r: AuditResult) {
+function priorityCard(c: Check, i: number, r: AuditResult, seenSnippets = new Map<string, number>()) {
   const [imp, impCls] = impactLabel(c, r);
   const cat = r.scorecards.flatMap((s) => s.categories).find((k) => k.id === c.category);
   const scope = c.alsoAffects ? 'SEO + AI visibility' : r.modules.length > 1 ? MODULE_NAMES[c.module ?? 'ai'] : '';
+  const g = r.guides?.[c.id];
+  // Show each code snippet once; later fixes that need the same code point back to it.
+  const firstAt = g?.snippet ? seenSnippets.get(g.snippet.code) : undefined;
+  if (g?.snippet && firstAt === undefined) seenSnippets.set(g.snippet.code, i + 1);
   return `<article class="prio">
     <div class="prio-num">${String(i + 1).padStart(2, '0')}</div>
     <div class="prio-body">
+      <div class="prio-main">
       <div class="prio-head">
         <h3>${esc(c.title)}</h3>
         <div class="tags">${pill(imp, impCls)}${c.effort ? pill(c.effort, 'neutral') : ''}${scope ? pill(scope, c.alsoAffects ? 'both' : 'scope') : ''}<span class="cat-tag">${esc(cat?.name ?? '')}</span></div>
       </div>
       <dl>
+        ${g ? `<dt>What this is</dt><dd class="what">${esc(g.what)}</dd>` : ''}
         <dt>What we found</dt><dd>${esc(c.finding)}</dd>
         ${c.why ? `<dt>Why it matters</dt><dd>${esc(c.why)}</dd>` : ''}
         <dt>What to do</dt><dd class="fix">${esc(c.fix)}</dd>
+        ${g?.steps.length ? `<dt>How to fix it</dt><dd><ol class="steps">${g.steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol></dd>` : ''}
       </dl>
+      </div>
+      ${
+        g?.snippet && firstAt !== undefined
+          ? `<p class="snippet-ref">Use the same code as priority ${String(firstAt).padStart(2, '0')} above.</p>`
+          : g?.snippet
+          ? `<div class="snippet"><div class="snippet-h">${esc(g.snippet.label)}</div><pre><code>${esc(g.snippet.code)}</code></pre>${g.snippet.note ? `<div class="snippet-n">${esc(g.snippet.note)}</div>` : ''}</div>`
+          : ''
+      }
     </div>
   </article>`;
 }
 
-function checkRow(c: Check) {
+function checkRow(c: Check, showEvidence = true) {
   const s = STATUS[c.status];
   return `<div class="check">
     <div class="check-status">${pill(s.label, s.cls)}</div>
     <div class="check-body">
       <h4>${esc(c.title)}</h4>
       <p>${esc(c.finding)}</p>
-      ${c.evidence?.length ? `<ul class="evidence">${c.evidence.slice(0, 4).map((e) => `<li>${esc(e.length > 150 ? e.slice(0, 147) + '...' : e)}</li>`).join('')}${c.evidence.length > 4 ? `<li>+ ${c.evidence.length - 4} more</li>` : ''}</ul>` : ''}
+      ${showEvidence && c.evidence?.length ? `<ul class="evidence">${c.evidence.slice(0, 4).map((e) => `<li>${esc(e.length > 150 ? e.slice(0, 147) + '...' : e)}</li>`).join('')}${c.evidence.length > 4 ? `<li>+ ${c.evidence.length - 4} more</li>` : ''}</ul>` : ''}
     </div>
   </div>`;
 }
@@ -317,6 +332,24 @@ export async function renderReport(input: AuditResult): Promise<string> {
       <p class="note">Competitors were scored with the same audits and business type${r.modules.includes('seo') ? ', with an SEO crawl of up to 50 pages each' : ''}. Bold marks the leader in each category.${comps.some((c) => c.error) ? ` ${comps.filter((c) => c.error).map((c) => `${esc(c.name)} could not be scored.`).join(' ')}` : ''}</p>`
     : '';
 
+  // Content gaps
+  const cg = r.contentGaps;
+  const GAP: Record<string, [string, string]> = { covered: ['Covered', 'pass'], hidden: ['Hidden from AI', 'warn'], missing: ['Missing', 'fail'] };
+  const gapOrder = { missing: 0, hidden: 1, covered: 2 } as const;
+  const gapsSection = cg
+    ? `<table class="pages gaps"><thead><tr><th style="width:30%">Topic</th><th style="width:16%">Status</th><th>Found on / what to add</th></tr></thead>
+      <tbody>${[...cg.topics]
+        .sort((a, b) => gapOrder[a.status] - gapOrder[b.status])
+        .map(
+          (t) => `<tr><td><strong>${esc(t.label)}</strong><div class="muted small">${esc(t.why)}</div></td><td>${pill(...GAP[t.status])}</td><td class="small">${
+            t.status === 'covered' ? `<span class="muted">${esc(t.pages.join(', '))}</span>` : esc(t.suggestion) + (t.pages.length ? `<div class="muted">Found on: ${esc(t.pages.join(', '))}</div>` : '')
+          }</td></tr>`,
+        )
+        .join('')}</tbody></table>
+      <p class="note">Checked across ${cg.pagesChecked} page${cg.pagesChecked === 1 ? '' : 's'} for the topics customers of ${esc(r.business.label.toLowerCase())} businesses commonly ask about. "Hidden from AI" means the topic only appears after JavaScript runs. Covered topics may still benefit from more detail.</p>
+`
+    : '';
+
   let secNo = 0;
   const nextNum = () => String(++secNo).padStart(2, '0');
   const blockedAny = r.bots.some((b) => b.live === 'blocked' || b.live === 'challenged' || b.robots === 'blocked');
@@ -462,6 +495,21 @@ dd.fix{background:#e3f4e9;border-left:3px solid var(--teal);padding:7px 10px;bor
 .cmpb-bar i{display:block;height:100%;border-radius:99px}
 .cmpb-v{font-family:var(--h);font-weight:700;text-align:right}
 .cmp-cats{margin-top:6px}
+
+/* Fix guides */
+.prio{break-inside:auto}
+.prio-head{break-after:avoid}
+.prio-main{break-inside:avoid}
+dd.what{color:var(--muted)}
+ol.steps{margin:0;padding-left:18px}
+ol.steps li{margin-bottom:3px}
+.snippet{margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;break-inside:avoid}
+.snippet-h{font-family:var(--h);font-weight:600;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:#f6f7fa;padding:6px 10px;border-bottom:1px solid var(--line)}
+.snippet pre{margin:0;padding:10px 12px;background:#0b2431;color:#e6f2ee;font-size:10.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.snippet-n{font-size:11px;color:var(--muted);padding:6px 10px;background:#fbfbfd}
+.check.passed p{color:var(--muted);font-size:12.5px}
+.snippet-ref{font-size:12px;color:var(--muted);margin-top:8px;font-style:italic}
+table.gaps td{vertical-align:top;padding-top:8px;padding-bottom:8px}
 
 /* Appendix */
 .apx{background:var(--card);border-radius:12px;padding:12px 16px;margin-bottom:10px;break-inside:avoid}
@@ -637,8 +685,18 @@ ${
 <section class="sheet flow">
   <div class="sec-head"><h2>Top priorities</h2><span class="sec-num">${nextNum()} · Action plan</span></div>
   <p class="lede">These fixes are ranked by how much each would improve the score${r.modules.length > 1 ? 's. Where one fix helps both SEO and AI visibility, it appears once' : ''}. Quick wins can usually be done in an afternoon; others need a web developer.</p>
-  ${r.priorities.map((c, i) => priorityCard(c, i, r)).join('')}
+  ${((seen) => r.priorities.map((c, i) => priorityCard(c, i, r, seen)).join(''))(new Map<string, number>())}
 </section>
+
+${
+  gapsSection
+    ? `<section class="sheet flow">
+  <div class="sec-head"><h2>Content gaps</h2><span class="sec-num">${nextNum()} · What customers ask</span></div>
+  <p class="lede">Customers ask search engines and AI assistants the same practical questions. These are the topics ${/^[aeiou]/i.test(r.business.label) ? 'an' : 'a'} ${esc(r.business.label.toLowerCase())} website is expected to answer, and whether ${esc(r.clientName)}'s site does.</p>
+  ${gapsSection}
+</section>`
+    : ''
+}
 
 ${
   hasSEO && (crawlSection || speedSection)
@@ -668,7 +726,14 @@ ${
         .map(
           (c) => `<div class="cat-block">
       <div class="cat-block-head">${ring(c.score, 54, 6, '#e1e3ea', C.ink)}<div><h3>${esc(c.name)}</h3><p>${esc(c.blurb)}</p></div></div>
-      <div class="checks">${c.checks.map(checkRow).join('')}</div>
+      <div class="checks">${c.checks
+        .filter((k) => k.status !== 'pass')
+        .map((k) => checkRow(k, !(r.issueGroups ?? []).some((g) => g.checkId === k.id)))
+        .join('')}${
+        c.checks.some((k) => k.status === 'pass')
+          ? `<div class="check passed"><div class="check-status">${pill('Good', 'pass')}</div><div class="check-body"><p>${c.checks.filter((k) => k.status === 'pass').map((k) => esc(k.title)).join(' · ')}</p></div></div>`
+          : ''
+      }</div>
     </div>`,
         )
         .join('')}`,

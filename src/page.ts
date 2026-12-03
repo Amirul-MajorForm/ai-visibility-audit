@@ -30,6 +30,8 @@ export interface PageInfo {
   og: Record<string, string>;
   links: { href: string; text: string }[];
   resourceUrls: string[];
+  /** First images on the page (for logo detection) */
+  imgs: { src: string; alt: string; inHeader: boolean }[];
   facts: Facts;
 }
 
@@ -106,6 +108,18 @@ export function parsePage(html: string, url: string): PageInfo {
     } catch {}
   });
 
+  const imgs = $('img')
+    .slice(0, 40)
+    .map((_, el) => {
+      let src = $(el).attr('src') ?? $(el).attr('data-src') ?? '';
+      try {
+        src = src ? new URL(src, url).toString() : '';
+      } catch {}
+      return { src, alt: clean($(el).attr('alt') ?? ''), inHeader: $(el).closest('header, nav, [class*="header"], [class*="logo"], [id*="header"]').length > 0 };
+    })
+    .get()
+    .filter((i) => i.src && !i.src.startsWith('data:'));
+
   const resourceUrls = $('script[src], iframe[src], link[href]')
     .map((_, el) => $(el).attr('src') ?? $(el).attr('href') ?? '')
     .get()
@@ -154,6 +168,7 @@ export function parsePage(html: string, url: string): PageInfo {
     og,
     links,
     resourceUrls,
+    imgs,
     facts: extractFacts(text),
   };
 }

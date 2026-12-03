@@ -13,6 +13,10 @@ import { typesOf } from './page.js';
 import { brandFromTitle, buildExamples } from './examples.js';
 import { comparePage } from './compare.js';
 import { buildIssueGroups } from './issues.js';
+import { extractFacts } from './facts.js';
+import { guideFor } from './guides.js';
+import { analyseContentGaps } from './contentgaps.js';
+import type { Guide } from './types.js';
 
 export const CATEGORY_META: Record<CategoryId, { name: string; blurb: string; weight: number; module: ModuleId }> = {
   access: { module: 'ai', name: 'AI Crawler Access', blurb: 'Can ChatGPT, Claude, Gemini and Perplexity get into the site at all?', weight: 30 },
@@ -199,6 +203,17 @@ export function buildResult(ctx: Ctx, opts: BuildOptions = { modules: ['ai'] }):
     );
   }
 
+  // How-to guides for every check that needs work, pre-filled with the client's details.
+  const facts = extractFacts(ctx, name);
+  const guides: Record<string, Guide> = {};
+  for (const sc of scorecards)
+    for (const cat of sc.categories)
+      for (const c of cat.checks)
+        if (c.status === 'fail' || c.status === 'warn') {
+          const g = guideFor(c, ctx, facts);
+          if (g) guides[c.id] = g;
+        }
+
   // Combined priorities: rank each check on its own scorecard, show a shared fix once.
   const candidates = scorecards.flatMap((sc) => topPriorities(byModule[sc.module] ?? [], sc.categories).map((c) => ({ c, impact: impactOf(c, sc.categories) })));
   candidates.sort((a, b) => b.impact - a.impact);
@@ -235,6 +250,8 @@ export function buildResult(ctx: Ctx, opts: BuildOptions = { modules: ['ai'] }):
     priorities: top,
     modulePriorities: Object.fromEntries(scorecards.map((sc) => [sc.module, topPriorities(byModule[sc.module] ?? [], sc.categories).slice(0, 7)])),
     issueGroups: buildIssueGroups(ctx, opts.siteCrawl, modules),
+    guides,
+    contentGaps: analyseContentGaps(ctx, opts.siteCrawl, opts.search),
     summary,
     bots: modules.includes('ai') ? ctx.bots : [],
     pages: modules.includes('ai')
