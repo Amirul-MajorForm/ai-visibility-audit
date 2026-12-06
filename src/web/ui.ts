@@ -3,7 +3,8 @@ import { PROFILES } from '../profiles.js';
 import { SEARCH_DBS } from '../seo/search.js';
 import { normalizeResult, viewResult, impactIn, MODULE_NAMES } from '../score.js';
 import type { AuditResult, BotResult, Check, ContentGaps, Guide, IssueGroup, ModuleId, Status } from '../types.js';
-import type { Job } from './jobs.js';
+import type { Batch, Job } from './jobs.js';
+import { MAX_BATCH } from './jobs.js';
 
 export const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -85,6 +86,7 @@ a,button,.btn,.tab,.alert-row,.nav-item,tr{transition:background-color .12s,colo
 .btn.primary{background:var(--accent-solid);border-color:var(--accent-solid);color:#fff}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.disabled{opacity:.5;pointer-events:none}
 .btn.icon{width:32px;padding:0;justify-content:center}
 .btn svg{width:15px;height:15px}
 input,select{font:inherit;font-size:13px;height:34px;padding:0 10px;border-radius:var(--r-control);border:1px solid var(--border-strong);background:var(--surface);color:var(--text-primary);width:100%}
@@ -379,6 +381,7 @@ const ICONS = {
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  stack: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
   signal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M5 18v-3M10 18v-7M15 18V8M20 18V4"/></svg>',
 };
@@ -387,7 +390,7 @@ export const APP_NAME = 'Signal AI';
 
 interface LayoutOpts {
   logo?: string;
-  nav?: 'home' | 'new' | 'audit';
+  nav?: 'home' | 'new' | 'bulk' | 'audit';
   /** Sticky header bar content */
   header?: { title: string; subtitle?: string; actions?: string };
   /** Current audit, shown in the sidebar */
@@ -418,6 +421,7 @@ function layout(title: string, body: string, opts: LayoutOpts = {}) {
     <nav class="sb-nav">
       <a class="nav-item${opts.nav === 'home' ? ' on' : ''}" href="/">${ICONS.home}<span>Audits</span></a>
       <a class="nav-item${opts.nav === 'new' ? ' on' : ''}" href="/new">${ICONS.plus}<span>New audit</span></a>
+      <a class="nav-item${opts.nav === 'bulk' ? ' on' : ''}" href="/bulk">${ICONS.stack}<span>Bulk audit</span></a>
       ${opts.current ? `<a class="nav-item${opts.nav === 'audit' ? ' on' : ''}" href="/audits/${esc(opts.current.id)}" title="${esc(opts.current.name)}">${ICONS.doc}<span class="ellip">${esc(opts.current.name)}</span></a>` : ''}
     </nav>
     <div class="sb-bottom"><button class="nav-item" type="button" id="themebtn" aria-pressed="false">${ICONS.moon}<span>Dark mode</span></button></div>
@@ -492,6 +496,8 @@ export interface HomeOptions {
   /** Apify token configured on the server */
   searchAvailable?: boolean;
   competitors?: string[];
+  /** Recent bulk batches, for the home page */
+  batches?: { id: string; title: string; createdAt: string; total: number; done: number; failed: number }[];
 }
 
 function scoreChips(j: Job) {
@@ -563,6 +569,23 @@ export function homePage(jobs: Job[], opts: HomeOptions = {}) {
       ? `<div class="card-head" style="padding:0 0 10px;border:0"><h2>Recent audits</h2><a class="btn sm" href="/new">New audit</a></div><div class="alert-grid" style="margin-bottom:20px">${cards}</div>`
       : `<div class="card card-pad" style="margin-bottom:20px"><p class="muted">No audits yet. <a href="/new" style="color:var(--accent);font-weight:600">Run your first audit →</a></p></div>`
   }
+  ${
+    opts.batches?.length
+      ? `<section class="card" style="margin-bottom:20px">
+    <div class="card-head"><h2>Bulk batches</h2><a class="btn sm" href="/bulk">Bulk audit</a></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Batch</th><th>Progress</th><th class="num">Failed</th><th>Started</th></tr></thead>
+      <tbody>${opts.batches
+        .map(
+          (b) => `<tr class="link" data-href="/batches/${esc(b.id)}"><td><a class="row-title" href="/batches/${esc(b.id)}">${esc(b.title)}</a></td>
+          <td><div class="score-cell"><span class="score-num" style="width:48px">${b.done}/${b.total}</span><div class="meter"><span class="good" style="width:${b.total ? Math.round(((b.done + b.failed) / b.total) * 100) : 0}%;background:var(--accent)"></span></div></div></td>
+          <td class="num">${b.failed || '—'}</td><td class="muted">${esc(fmt(b.createdAt))}</td></tr>`,
+        )
+        .join('')}</tbody>
+    </table></div>
+  </section>`
+      : ''
+  }
   <section class="card">
     <div class="card-head">
       <h2>All audits <span class="subtle" style="font-weight:500">${jobs.length}</span></h2>
@@ -589,7 +612,7 @@ document.querySelectorAll('tr.link').forEach(function(tr){tr.addEventListener('c
 var f=document.getElementById('filter');
 if(f)f.addEventListener('input',function(){var q=f.value.trim().toLowerCase(),n=0;document.querySelectorAll('#rows tr').forEach(function(tr){var m=!q||tr.dataset.search.indexOf(q)>-1;tr.hidden=!m;if(m)n++});document.getElementById('nomatch').hidden=n>0});
 </script>`,
-    { logo: opts.logo, nav: 'home', header: { title: 'Audits', subtitle: `${APP_NAME} · ${esc(BRAND.name)}`, actions: '<a class="btn primary" href="/new">New audit</a>' } },
+    { logo: opts.logo, nav: 'home', header: { title: 'Audits', subtitle: `${APP_NAME} · ${esc(BRAND.name)}`, actions: '<a class="btn" href="/bulk">Bulk audit</a><a class="btn primary" href="/new">New audit</a>' } },
   );
 }
 
@@ -653,6 +676,186 @@ export function newAuditPage(opts: HomeOptions = {}) {
 })();
 </script>`,
     { logo: opts.logo, nav: 'new', header: { title: 'New audit', subtitle: 'Run an SEO and AI visibility audit for any website' } },
+  );
+}
+
+// ---------------------------------------------------------------- Bulk audits
+
+export interface BulkOptions extends HomeOptions {
+  text?: string;
+  name?: string;
+  /** Problems with specific lines, shown under the box */
+  lineErrors?: string[];
+}
+
+export function bulkPage(opts: BulkOptions = {}) {
+  const mods = opts.modules ?? ['ai', 'seo'];
+  const limits = [50, 150, 300, 500];
+  const lim = opts.crawlLimit ?? 150;
+  return layout(
+    'Bulk audit',
+    `<main class="page" style="max-width:980px">
+  <section class="card card-pad">
+    ${opts.error ? `<div class="alert err"><strong>Could not start the batch.</strong> ${esc(opts.error)}${opts.lineErrors?.length ? `<ul style="margin:6px 0 0;padding-left:18px">${opts.lineErrors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+    <form method="post" action="/batches" id="bulkform">
+      <div><label for="sites">Websites (up to ${MAX_BATCH}, one per line)</label>
+        <textarea id="sites" name="sites" rows="10" required placeholder="keesong.com.sg, Kee Song&#10;revltraining.sg, REVL Training&#10;example.com" style="width:100%;font:inherit;font-size:13px;padding:10px 12px;border-radius:var(--r-control);border:1px solid var(--border-strong);background:var(--surface);color:var(--text-primary);resize:vertical">${esc(opts.text ?? '')}</textarea>
+        <div class="field-hint" id="sitecount">Add an optional client name after a comma. Duplicates are skipped.</div>
+      </div>
+      <div class="form-grid" style="margin-top:14px;grid-template-columns:1.4fr 1fr">
+        <div><label for="bname">Batch name (optional)</label><input id="bname" name="name" placeholder="e.g. December prospects" value="${esc(opts.name ?? '')}" autocomplete="off"></div>
+        <div><label for="business_type">Business type</label>${businessSelect('business_type', opts.businessType)}</div>
+      </div>
+      <fieldset class="audit-types">
+        <legend>Audits to run for every site</legend>
+        <label class="type-card"><input type="checkbox" name="audits" value="ai"${mods.includes('ai') ? ' checked' : ''}><span><b>AI visibility</b><small>AI crawler access, content AI can read, structured data, answers to customer questions</small></span></label>
+        <label class="type-card"><input type="checkbox" name="audits" value="seo"${mods.includes('seo') ? ' checked' : ''}><span><b>SEO</b><small>Site crawl, broken pages, indexing, titles and descriptions, speed on mobile, site structure</small></span></label>
+      </fieldset>
+      <div class="seo-opts" id="seoopts"${mods.includes('seo') ? '' : ' hidden'}>
+        <div><label for="pages">Pages to crawl</label><select id="pages" name="pages">${limits.map((n) => `<option value="${n}"${n === lim ? ' selected' : ''}>Up to ${n}</option>`).join('')}</select></div>
+        <div class="search-opt">
+          <label class="check${opts.searchAvailable ? '' : ' disabled'}"><input type="checkbox" name="search" value="on"${opts.searchAvailable && opts.searchData !== false ? ' checked' : ''}${opts.searchAvailable ? '' : ' disabled'}> Include search data <span class="subtle">(about US$0.20 per site)</span></label>
+          ${opts.searchAvailable ? '' : '<div class="field-hint">Not set up: add an APIFY_TOKEN to enable search data.</div>'}
+        </div>
+        <div><label for="db">Search data country</label><select id="db" name="db"${opts.searchAvailable ? '' : ' disabled'}>${SEARCH_DBS.map((d) => `<option value="${d.id}"${d.id === (opts.searchDb ?? 'sg') ? ' selected' : ''}>${esc(d.label)}</option>`).join('')}</select></div>
+      </div>
+      <div class="form-actions">
+        <p class="field-hint" id="timehint" style="margin:0"></p>
+        <button class="btn primary" type="submit">Run batch</button>
+      </div>
+    </form>
+  </section>
+  <p class="subtle small" style="margin-top:12px">Sites run one after another (or a few at a time, depending on server settings). Leave "Detect automatically" on to detect each site's business type separately. Competitor comparison is only available on single audits.</p>
+</main>
+<script>
+(function(){
+  var ta=document.getElementById('sites'),cnt=document.getElementById('sitecount'),boxes=[].slice.call(document.querySelectorAll('input[name=audits]')),seo=document.querySelector('input[name=audits][value=seo]'),opts=document.getElementById('seoopts'),pages=document.getElementById('pages'),hint=document.getElementById('timehint'),btn=document.querySelector('#bulkform button[type=submit]');
+  function sites(){var seen={};return ta.value.split(/\\n/).map(function(l){return l.trim()}).filter(function(l){if(!l||l[0]==='#')return false;var k=l.split(/[,\\t]/)[0].trim().toLowerCase().replace(/^https?:\\/\\//,'').replace(/^www\\./,'').replace(/\\/$/,'');if(seen[k])return false;seen[k]=1;return true})}
+  function upd(){
+    opts.hidden=!seo.checked;
+    var any=boxes.some(function(b){return b.checked});boxes.forEach(function(b){b.setCustomValidity(any?'':'Choose at least one audit')});
+    var n=sites().length,over=n>${MAX_BATCH};
+    cnt.textContent=n?(n+' site'+(n>1?'s':'')+(over?' entered: the limit is ${MAX_BATCH} per batch.':'. Add an optional client name after a comma.')):'Add an optional client name after a comma. Duplicates are skipped.';
+    cnt.style.color=over?'var(--bad)':'';
+    ta.setCustomValidity(over?'Up to ${MAX_BATCH} sites per batch':'');
+    var per=(boxes[0].checked?1:0)+(seo.checked?Math.ceil(Number(pages.value)/100)+1:0);
+    hint.textContent=n&&any?'About '+Math.max(1,Math.round(n*per))+' minutes in total at one site at a time.':'';
+    btn.textContent=n>1?'Run batch of '+Math.min(n,${MAX_BATCH}):'Run batch';
+  }
+  [ta].forEach(function(e){e.addEventListener('input',upd)});boxes.concat([pages]).forEach(function(b){b.addEventListener('change',upd)});upd();
+})();
+</script>`,
+    { logo: opts.logo, nav: 'bulk', header: { title: 'Bulk audit', subtitle: `Audit up to ${MAX_BATCH} websites in one go` } },
+  );
+}
+
+function batchStats(jobs: Job[]) {
+  const done = jobs.filter((j) => j.status === 'done');
+  const avg = (m: ModuleId) => {
+    const v = done.map((j) => j.scores?.[m]).filter((x): x is number => typeof x === 'number');
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : undefined;
+  };
+  return {
+    total: jobs.length,
+    done: done.length,
+    failed: jobs.filter((j) => j.status === 'failed').length,
+    active: jobs.filter((j) => j.status === 'running' || j.status === 'queued').length,
+    ai: avg('ai'),
+    seo: avg('seo'),
+    progress: jobs.length ? Math.round(jobs.reduce((s, j) => s + (j.status === 'done' || j.status === 'failed' ? 100 : progressOf(j)), 0) / jobs.length) : 0,
+  };
+}
+
+/** Table rows for a batch; also served as JSON while the batch runs. */
+export function batchRowsHtml(b: Batch, jobs: Job[]) {
+  const mods = b.options.modules;
+  return jobs
+    .map((j, i) => {
+      const name = j.clientName ?? j.client ?? hostOf(j.url);
+      const status =
+        j.status === 'done'
+          ? '<span class="badge pass">Done</span>'
+          : j.status === 'failed'
+            ? `<span class="badge fail" title="${esc(j.error ?? '')}">Failed</span>`
+            : j.status === 'running'
+              ? `<div class="score-cell" title="Running"><span class="score-num" style="width:34px">${progressOf(j)}%</span><div class="meter"><span class="good" style="width:${progressOf(j)}%;background:var(--accent)"></span></div></div>`
+              : '<span class="badge info">Queued</span>';
+      const sc = (m: ModuleId) => (j.status === 'done' && j.scores?.[m] !== undefined ? scoreCell(j.scores[m]!) : '—');
+      return `<tr>
+        <td class="num" data-sort="${i + 1}">${i + 1}</td>
+        <td><a class="row-title" href="/audits/${esc(j.id)}">${esc(name)}</a><div class="subtle small">${esc(hostOf(j.url))}${j.businessLabel ? ` · ${esc(j.businessLabel)}` : ''}</div></td>
+        <td data-sort="${j.status}">${status}</td>
+        ${mods.includes('ai') ? `<td class="num" data-sort="${j.scores?.ai ?? -1}">${sc('ai')}</td>` : ''}
+        ${mods.includes('seo') ? `<td class="num" data-sort="${j.scores?.seo ?? -1}">${sc('seo')}</td>` : ''}
+        <td class="num" data-sort="${j.fixCount ?? -1}">${j.status === 'done' ? (j.fixCount ?? '—') : '—'}</td>
+        <td class="small" style="max-width:300px">${j.status === 'done' ? esc(j.topIssue ?? '—') : j.status === 'failed' ? `<span class="subtle">${esc((j.error ?? '').slice(0, 90))}</span>` : '<span class="subtle">—</span>'}</td>
+        <td class="num" style="white-space:nowrap">${j.status === 'done' ? `<a class="btn sm" href="/audits/${esc(j.id)}">View</a> <a class="btn sm" href="/audits/${esc(j.id)}/report.pdf">PDF</a>` : `<a class="btn sm" href="/audits/${esc(j.id)}">Open</a>`}</td>
+      </tr>`;
+    })
+    .join('');
+}
+
+export function batchSummaryHtml(b: Batch, jobs: Job[]) {
+  const s = batchStats(jobs);
+  const kpi = (label: string, value: string, note: string) => `<div class="kpi"><span class="k-label">${esc(label)}</span><b>${value}</b><small>${esc(note)}</small></div>`;
+  return `${kpi('Completed', `${s.done} / ${s.total}`, s.active ? `${s.active} still running or queued` : 'all finished')}
+    ${b.options.modules.includes('ai') ? kpi('Avg AI readiness', s.ai !== undefined ? String(s.ai) : '—', 'across completed sites') : ''}
+    ${b.options.modules.includes('seo') ? kpi('Avg SEO score', s.seo !== undefined ? String(s.seo) : '—', 'across completed sites') : ''}
+    ${kpi('Failed', String(s.failed), s.failed ? 'site down or blocking audits' : 'none')}`;
+}
+
+export function batchPage(b: Batch, jobs: Job[], logo?: string) {
+  const s = batchStats(jobs);
+  const finished = s.active === 0;
+  const mods = b.options.modules;
+  const title = b.name ?? `Batch of ${jobs.length} site${jobs.length === 1 ? '' : 's'}`;
+  return layout(
+    title,
+    `<main class="page">
+  <div class="headline" id="bprogress" style="border-left-color:${finished ? (s.failed ? 'var(--warn)' : 'var(--good)') : 'var(--accent)'}">
+    <div style="flex:1;min-width:240px">
+      <div class="h-label" style="color:${finished ? (s.failed ? 'var(--warn)' : 'var(--good)') : 'var(--accent)'}" id="blabel">${finished ? 'Batch complete' : 'In progress'}</div>
+      <div class="h-fig" id="bfig">${s.done} of ${s.total} sites audited${s.failed ? `, ${s.failed} failed` : ''}</div>
+      <div class="meter" style="height:8px;margin-top:10px;max-width:520px"><span id="bbar" style="width:${s.progress}%;background:var(--accent)"></span></div>
+    </div>
+    ${!finished ? '<p class="subtle small">This page updates by itself. You can leave it and come back.</p>' : ''}
+  </div>
+  <div class="kpis" id="bkpis">${batchSummaryHtml(b, jobs)}</div>
+  <section class="card">
+    <div class="card-head"><h2>Sites</h2><span class="subtle small">Click a column to sort</span></div>
+    <div class="table-scroll"><table class="sortable">
+      <thead><tr><th class="num">#</th><th>Site</th><th>Status</th>${mods.includes('ai') ? '<th class="num">AI readiness</th>' : ''}${mods.includes('seo') ? '<th class="num">SEO</th>' : ''}<th class="num">To fix</th><th>Biggest issue</th><th></th></tr></thead>
+      <tbody id="brows">${batchRowsHtml(b, jobs)}</tbody>
+    </table></div>
+  </section>
+</main>
+${
+  finished
+    ? ''
+    : `<script>
+(function(){
+  var id=${JSON.stringify(b.id)};
+  function tick(){fetch('/api/batches/'+id,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(d.finished){location.reload();return}
+    document.getElementById('brows').innerHTML=d.rows;document.getElementById('bkpis').innerHTML=d.kpis;
+    document.getElementById('bfig').textContent=d.done+' of '+d.total+' sites audited'+(d.failed?', '+d.failed+' failed':'');
+    document.getElementById('bbar').style.width=d.progress+'%';setTimeout(tick,3000);
+  }).catch(function(){setTimeout(tick,5000)})}
+  setTimeout(tick,2500);
+})();
+</script>`
+}`,
+    {
+      logo,
+      nav: 'bulk',
+      header: {
+        title,
+        subtitle: `${esc(fmt(b.createdAt))} · ${mods.map((m) => MODULE_NAMES[m]).join(' + ')}${mods.includes('seo') && b.options.crawlLimit ? ` · up to ${b.options.crawlLimit} pages` : ''}`,
+        actions: `${s.failed && finished ? `<form method="post" action="/batches/${esc(b.id)}/retry" style="display:contents"><button class="btn" type="submit">Retry ${s.failed} failed</button></form>` : ''}
+          <a class="btn${s.done ? '' : ' disabled'}" href="/batches/${esc(b.id)}/results.csv">Download CSV</a>
+          ${s.done ? `<a class="btn primary" href="/batches/${esc(b.id)}/reports.zip">Download all PDFs</a>` : ''}`,
+      },
+    },
   );
 }
 
@@ -1350,7 +1553,7 @@ export function resultPage(job: Job, input: AuditResult, logo?: string, view: Vi
       current: { id: job.id, name: r.clientName },
       header: {
         title: r.clientName,
-        subtitle: `<a href="${esc(r.finalUrl)}" target="_blank" rel="noopener" style="text-decoration:none">${esc(hostOf(r.finalUrl))} ↗</a> · ${esc(b.label)} · ${esc(fmt(r.auditedAt))}`,
+        subtitle: `${job.batchId ? `<a href="/batches/${esc(job.batchId)}" style="color:var(--accent);text-decoration:none;font-weight:600">← Batch</a> · ` : ''}<a href="${esc(r.finalUrl)}" target="_blank" rel="noopener" style="text-decoration:none">${esc(hostOf(r.finalUrl))} ↗</a> · ${esc(b.label)} · ${esc(fmt(r.auditedAt))}`,
         actions: `${
           full.modules.length > 1
             ? `<div class="seg view-seg" role="group" aria-label="Which audit to show">${(['all', 'ai', 'seo'] as View[])

@@ -16,6 +16,7 @@
     "@fontsource/dm-sans": "^5.2.8",
     "@fontsource/space-grotesk": "^5.2.10",
     "cheerio": "^1.1.2",
+    "jszip": "^3.10.1",
     "playwright": "^1.63.0",
     "robots-parser": "^3.0.1",
     "tsx": "^4.20.6",
